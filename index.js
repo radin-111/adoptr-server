@@ -32,7 +32,7 @@ async function run() {
             const existingUser = await users.findOne({ email: info.email });
 
             if (existingUser) {
-                return res.status(409).send({ error: true, message: 'Email already exists' });
+                return res.send({  message: 'Email already exists' });
             }
 
             const result = await users.insertOne(info);
