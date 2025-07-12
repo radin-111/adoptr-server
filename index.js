@@ -59,24 +59,68 @@ async function run() {
 
 
         })
-        // user verify needed
-        app.post('/pets', async (req, res) => {
-            const pet = req.body;
-            pet.createdAt = new Date();
-            pet.adopted = false;
-
-            const result = await database.collection('pets').insertOne(pet);
-            res.send(result);
+        // admin verify needed
+        app.get('/admin/pets', async (req, res) => {
+            try {
+                const allPets = await pets.find().toArray();
+                res.send(allPets);
+            } catch (err) {
+                res.status(500).send({ message: 'Error fetching pets' });
+            }
         });
-        app.get('/pets', async (req, res) => {
+        // admin verify needed
+        // Delete a pet by id
+        app.delete('/admin/pets/:id', async (req, res) => {
+            try {
+                const id = req.params.id;
+                const result = await pets.deleteOne({ _id: new ObjectId(id) });
+                res.send(result);
+            } catch (err) {
+                res.status(500).send({ message: 'Error deleting pet' });
+            }
+        });
+        // admin verify needed
+        // Toggle adopted status
+        app.patch('/admin/pets/:id/toggle-adopted', async (req, res) => {
+            try {
+                const id = req.params.id;
+                const pet = await pets.findOne({ _id: new ObjectId(id) });
+                if (!pet) return res.status(404).send({ message: 'Pet not found' });
+
+                const updated = await pets.updateOne(
+                    { _id: new ObjectId(id) },
+                    { $set: { adopted: !pet.adopted } }
+                );
+                res.send(updated);
+            } catch (err) {
+                res.status(500).send({ message: 'Error updating adopted status' });
+            }
+        });
+        // admin verify needed
+        // Update pet info (example: name, category, location, shortDesc)
+        app.patch('/admin/pets/:id', async (req, res) => {
+            try {
+                const id = req.params.id;
+                const updateFields = req.body; // validate this in production!
+                const updated = await pets.updateOne(
+                    { _id: new ObjectId(id) },
+                    { $set: updateFields }
+                );
+                res.send(updated);
+            } catch (err) {
+                res.status(500).send({ message: 'Error updating pet info' });
+            }
+        });
+        // user verify needed
+        app.get('/my_pets', async (req, res) => {
             const email = req.query.email;
             if (email) {
-                const cursor = pets.find({ email: email });
+                const cursor = pets.find({ created_by_email: email });
                 const result = await cursor.toArray();
                 res.send(result);
             }
-            else{
-                res.send({message:'NOT FOUND'})
+            else {
+                res.send({ message: 'NOT FOUND' })
             }
         })
 
@@ -85,6 +129,14 @@ async function run() {
             const result = await pets.find().toArray();
             res.send(result);
         })
+        app.post('/pets', async (req, res) => {
+            const pet = req.body;
+            pet.createdAt = new Date();
+            pet.adopted = false;
+
+            const result = await database.collection('pets').insertOne(pet);
+            res.send(result);
+        });
 
 
         // admin verify needed
@@ -112,6 +164,23 @@ async function run() {
             const updateDoc = { $set: { role: 'user' } };
 
             const result = await users.updateOne(filter, updateDoc);
+            res.send(result);
+        });
+
+        app.get('/pets/:id', async (req, res) => {
+            const { id } = req.params;
+            const pet = await pets.findOne({ _id: new ObjectId(id) });
+            res.send(pet);
+        });
+
+        // Update pet
+        app.put('/pets/:id', async (req, res) => {
+            const { id } = req.params;
+            const updatedPet = req.body;
+            const result = await pets.updateOne(
+                { _id: new ObjectId(id) },
+                { $set: updatedPet }
+            );
             res.send(result);
         });
 
