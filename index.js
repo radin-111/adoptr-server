@@ -174,6 +174,8 @@ async function run() {
         });
 
         // Update pet
+        // user verify needed
+
         app.put('/pets/:id', async (req, res) => {
             const { id } = req.params;
             const updatedPet = req.body;
@@ -182,6 +184,186 @@ async function run() {
                 { $set: updatedPet }
             );
             res.send(result);
+        });
+
+        // user verify needed
+        app.post('/adoption-requests', async (req, res) => {
+            const data = req.body;
+            const result = await database.collection('adoption_requests').insertOne(data);
+            res.send(result);
+        });
+        // user verify needed
+        app.delete('/my_pets/:id', async (req, res) => {
+            const id = req.params.id;
+            try {
+                const result = await database.collection('pets').deleteOne({ _id: new ObjectId(id) });
+                res.send(result);
+            } catch (error) {
+                res.status(500).send({ message: 'Failed to delete pet' });
+            }
+        });
+
+
+
+
+
+
+
+
+
+        // user verify needed
+        app.get('/adoption-requests/count', async (req, res) => {
+            const ownerEmail = req.query.owner_email;
+            if (!ownerEmail) return res.status(400).send({ message: 'Missing owner email' });
+
+            try {
+                // Join pets + adoption requests
+                const pets = await database.collection('pets').find({ created_by_email: ownerEmail }).toArray();
+                const petIds = pets.map(p => p._id.toString());
+
+                const count = await database.collection('adoption_requests').countDocuments({
+                    pet_id: { $in: petIds },
+                    status: 'pending'
+                });
+
+                res.send({ count });
+            } catch (err) {
+                res.status(500).send({ message: 'Failed to count requests' });
+            }
+        });
+
+
+        // user verify needed
+        app.get('/adoption-requests/received', async (req, res) => {
+            const ownerEmail = req.query.owner_email;
+
+            if (!ownerEmail) {
+                return res.status(400).send({ message: 'Missing owner email' });
+            }
+
+            try {
+                const pets = await database.collection('pets').find({ created_by_email: ownerEmail }).toArray();
+                const petIds = pets.map(p => p._id.toString());
+
+                const requests = await database.collection('adoption_requests').find({
+                    pet_id: { $in: petIds }
+                }).toArray();
+
+                res.send(requests);
+            } catch (error) {
+                console.error(error);
+                res.status(500).send({ message: 'Failed to fetch adoption requests' });
+            }
+        });
+
+        // user verify needed
+        // GET /adoption-requests?pet_id=...&req_submit_email=...
+        app.get('/adoption-requests', async (req, res) => {
+            const { pet_id, req_submit_email } = req.query;
+
+            if (!pet_id || !req_submit_email) {
+                return res.status(400).send({ message: 'Missing pet_id or req_submit_email query parameters' });
+            }
+
+            try {
+                const requests = await database.collection('adoption_requests').find({
+                    pet_id,
+                    req_submit_email
+                }).toArray();
+
+                res.send(requests);
+            } catch (error) {
+                console.error('Error fetching adoption requests:', error);
+                res.status(500).send({ message: 'Failed to fetch adoption requests' });
+            }
+        });
+
+
+
+        // user verify needed
+        // Accept adoption request: update request accepted=true & pet adopted=true
+        app.patch('/adoption-requests/:id/accept', async (req, res) => {
+            const id = req.params.id;
+            try {
+                const adoptionRequestsColl = database.collection('adoption_requests');
+                const petsColl = database.collection('pets');
+
+                // Update adoption request to accepted:true
+                const updateRequestResult = await adoptionRequestsColl.updateOne(
+                    { _id: new ObjectId(id) },
+                    { $set: { accepted: true } }
+                );
+
+                // Find the adoption request to get pet_id
+                const adoptionRequest = await adoptionRequestsColl.findOne({ _id: new ObjectId(id) });
+                if (!adoptionRequest) {
+                    return res.status(404).send({ message: 'Adoption request not found' });
+                }
+
+                // Update pet adopted to true
+                const updatePetResult = await petsColl.updateOne(
+                    { _id: new ObjectId(adoptionRequest.pet_id) },
+                    { $set: { adopted: true } }
+                );
+
+                res.send({ updateRequestResult, updatePetResult });
+            } catch (err) {
+                console.error(err);
+                res.status(500).send({ message: 'Failed to accept adoption request' });
+            }
+        });
+        // user verify needed
+        // Reject adoption request: delete request
+        app.delete('/adoption-requests/:id', async (req, res) => {
+            const id = req.params.id;
+            try {
+                const adoptionRequestsColl = database.collection('adoption_requests');
+                const deleteResult = await adoptionRequestsColl.deleteOne({ _id: new ObjectId(id) });
+                res.send(deleteResult);
+            } catch (err) {
+                console.error(err);
+                res.status(500).send({ message: 'Failed to reject adoption request' });
+            }
+        });
+
+        // user verify needed 
+        // Get all adoption requests submitted by a user with status info
+        app.get('/adoption-requests/submitted', async (req, res) => {
+            const userEmail = req.query.user_email;
+            if (!userEmail) {
+                return res.status(400).send({ message: 'Missing user email' });
+            }
+
+            try {
+                const requests = await database.collection('adoption_requests').find({ req_submit_email: userEmail }).toArray();
+
+                // Map to include status text
+                const requestsWithStatus = requests.map(req => ({
+                    ...req,
+                    status: req.accepted ? 'Approved' : 'Under Review',
+                }));
+
+                res.send(requestsWithStatus);
+            } catch (error) {
+                console.error(error);
+                res.status(500).send({ message: 'Failed to fetch submitted adoption requests' });
+            }
+        });
+
+        // user verify needed
+        // Delete adoption request by id (cancel request)
+        app.delete('/adoption-requests/:id/cancel', async (req, res) => {
+            const id = req.params.id;
+            try {
+                const result = await database.collection('adoption_requests').deleteOne({ _id: new ObjectId(id) });
+                if (result.deletedCount === 0) {
+                    return res.status(404).send({ message: 'Adoption request not found' });
+                }
+                res.send({ message: 'Adoption request cancelled successfully' });
+            } catch (error) {
+                console.error(error);
+                res.status(500).send({ message: 'Failed to cancel adoption request' });
+            }
         });
 
 
