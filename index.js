@@ -29,6 +29,30 @@ const pets = database.collection('pets');
 
 async function run() {
     try {
+
+        // Store contact messages
+        app.post('/contact', async (req, res) => {
+            const { name, email, message } = req.body;
+
+            if (!name || !email || !message) {
+                return res.status(400).send({ message: 'All fields are required' });
+            }
+
+            try {
+                const result = await database.collection('contact_messages').insertOne({
+                    name,
+                    email,
+                    message,
+                    submittedAt: new Date(),
+                });
+                res.send({ success: true, insertedId: result.insertedId });
+            } catch (error) {
+                console.error('Error saving contact message:', error);
+                res.status(500).send({ message: 'Failed to save message' });
+            }
+        });
+
+
         app.post('/users', async (req, res) => {
             const info = req.body;
             const existingUser = await users.findOne({ email: info.email });
@@ -365,6 +389,36 @@ async function run() {
                 res.status(500).send({ message: 'Failed to cancel adoption request' });
             }
         });
+
+
+
+
+
+
+        //  admin verify needed
+
+        // Get all contact messages
+        app.get('/contact', async (req, res) => {
+            try {
+                const messages = await database.collection('contact_messages').find().sort({ submittedAt: -1 }).toArray();
+                res.send(messages);
+            } catch (err) {
+                res.status(500).send({ message: 'Error fetching messages' });
+            }
+        });
+        //  admin verify needed
+
+        // Delete a message by ID
+        app.delete('/contact/:id', async (req, res) => {
+            try {
+                const { id } = req.params;
+                const result = await database.collection('contact_messages').deleteOne({ _id: new ObjectId(id) });
+                res.send(result);
+            } catch (err) {
+                res.status(500).send({ message: 'Failed to delete message' });
+            }
+        });
+
 
 
     } finally {
