@@ -42,16 +42,16 @@ async function run() {
         // middlewares
 
         const verifyUser = async (req, res, next) => {
-            
+
             const authHeader = req.headers.authorization;
-            
+
 
             if (!authHeader) {
                 return res.status(401).send({ message: 'unauthorized access' })
             }
             const token = authHeader.split(' ')[1];
 
-            
+
             if (!token) {
                 return res.status(401).send({ message: 'unauthorized access' })
             }
@@ -65,6 +65,19 @@ async function run() {
             catch (error) {
                 return res.status(403).send({ message: 'forbidden access' })
             }
+        }
+
+
+        const verifyAdmin = async (req, res, next) => {
+            const email = req.decoded.email;
+            const query = { email }
+            const user = await users.findOne(query);
+
+
+            if (!user || user.role !== 'admin') {
+                return res.status(403).send({ message: 'forbidden access' })
+            }
+            next();
         }
 
 
@@ -109,7 +122,7 @@ async function run() {
             res.send(result);
         });
 
-        app.get('/users',verifyUser, async (req, res) => {
+        app.get('/users', verifyUser, async (req, res) => {
 
             const qery = req.query.email;
             let search = {}
@@ -127,7 +140,7 @@ async function run() {
 
         })
         // admin verify needed
-        app.get('/admin/pets',verifyUser, async (req, res) => {
+        app.get('/admin/pets', verifyUser, verifyAdmin, async (req, res) => {
             try {
                 const allPets = await pets.find().toArray();
                 res.send(allPets);
@@ -137,7 +150,7 @@ async function run() {
         });
         // admin verify needed
         // Delete a pet by id
-        app.delete('/admin/pets/:id',verifyUser, async (req, res) => {
+        app.delete('/admin/pets/:id', verifyUser, verifyAdmin, async (req, res) => {
             try {
                 const id = req.params.id;
                 const result = await pets.deleteOne({ _id: new ObjectId(id) });
@@ -148,7 +161,7 @@ async function run() {
         });
         // admin verify needed
         // Toggle adopted status
-        app.patch('/admin/pets/:id/toggle-adopted',verifyUser, async (req, res) => {
+        app.patch('/admin/pets/:id/toggle-adopted', verifyUser, verifyAdmin, async (req, res) => {
             try {
                 const id = req.params.id;
                 const pet = await pets.findOne({ _id: new ObjectId(id) });
@@ -165,7 +178,7 @@ async function run() {
         });
         // admin verify needed
         // Update pet info (example: name, category, location, shortDesc)
-        app.patch('/admin/pets/:id',verifyUser, async (req, res) => {
+        app.patch('/admin/pets/:id', verifyUser,verifyAdmin, async (req, res) => {
             try {
                 const id = req.params.id;
                 const updateFields = req.body; // validate this in production!
@@ -179,7 +192,7 @@ async function run() {
             }
         });
         // user verify needed
-        app.get('/my_pets',verifyUser, async (req, res) => {
+        app.get('/my_pets', verifyUser, async (req, res) => {
             const email = req.query.email;
             if (email) {
                 const cursor = pets.find({ created_by_email: email });
@@ -196,7 +209,7 @@ async function run() {
             const result = await pets.find().toArray();
             res.send(result);
         })
-        app.post('/pets', async (req, res) => {
+        app.post('/pets',verifyUser, async (req, res) => {
             const pet = req.body;
             pet.createdAt = new Date();
             pet.adopted = false;
@@ -208,14 +221,14 @@ async function run() {
 
         // admin verify needed
 
-        app.get('/users/details',verifyUser, async (req, res) => {
+        app.get('/users/details', verifyUser,verifyAdmin, async (req, res) => {
             const result = await users.find().toArray();
             res.send(result)
         })
 
         // admin verify needed
         // ✅ Make a user admin
-        app.patch('/users/admin/:id',verifyUser, async (req, res) => {
+        app.patch('/users/admin/:id', verifyUser,verifyAdmin, async (req, res) => {
             const id = req.params.id;
             const filter = { _id: new ObjectId(id) };
             const updateDoc = { $set: { role: 'admin' } };
@@ -225,7 +238,7 @@ async function run() {
         });
         // admin verify needed
         // ✅ Remove a user from admin
-        app.patch('/users/remove-admin/:id',verifyUser, async (req, res) => {
+        app.patch('/users/remove-admin/:id', verifyUser,verifyAdmin, async (req, res) => {
             const id = req.params.id;
             const filter = { _id: new ObjectId(id) };
             const updateDoc = { $set: { role: 'user' } };
@@ -243,7 +256,7 @@ async function run() {
         // Update pet
         // user verify needed
 
-        app.put('/pets/:id',verifyUser, async (req, res) => {
+        app.put('/pets/:id', verifyUser, async (req, res) => {
             const { id } = req.params;
             const updatedPet = req.body;
             const result = await pets.updateOne(
@@ -254,13 +267,13 @@ async function run() {
         });
 
         // user verify needed
-        app.post('/adoption-requests',verifyUser, async (req, res) => {
+        app.post('/adoption-requests', verifyUser, async (req, res) => {
             const data = req.body;
             const result = await database.collection('adoption_requests').insertOne(data);
             res.send(result);
         });
         // user verify needed
-        app.delete('/my_pets/:id',verifyUser, async (req, res) => {
+        app.delete('/my_pets/:id', verifyUser, async (req, res) => {
             const id = req.params.id;
             try {
                 const result = await database.collection('pets').deleteOne({ _id: new ObjectId(id) });
@@ -279,7 +292,7 @@ async function run() {
 
 
         // user verify needed
-        app.get('/adoption-requests/count',verifyUser, async (req, res) => {
+        app.get('/adoption-requests/count', verifyUser, async (req, res) => {
             const ownerEmail = req.query.owner_email;
             if (!ownerEmail) return res.status(400).send({ message: 'Missing owner email' });
 
@@ -301,7 +314,7 @@ async function run() {
 
 
         // user verify needed
-        app.get('/adoption-requests/received',verifyUser, async (req, res) => {
+        app.get('/adoption-requests/received', verifyUser, async (req, res) => {
             const ownerEmail = req.query.owner_email;
 
             if (!ownerEmail) {
@@ -325,7 +338,7 @@ async function run() {
 
         // user verify needed
         // GET /adoption-requests?pet_id=...&req_submit_email=...
-        app.get('/adoption-requests',verifyUser, async (req, res) => {
+        app.get('/adoption-requests', verifyUser, async (req, res) => {
             const { pet_id, req_submit_email } = req.query;
 
             if (!pet_id || !req_submit_email) {
@@ -349,7 +362,7 @@ async function run() {
 
         // user verify needed
         // Accept adoption request: update request accepted=true & pet adopted=true
-        app.patch('/adoption-requests/:id/accept',verifyUser, async (req, res) => {
+        app.patch('/adoption-requests/:id/accept', verifyUser, async (req, res) => {
             const id = req.params.id;
             try {
                 const adoptionRequestsColl = database.collection('adoption_requests');
@@ -381,7 +394,7 @@ async function run() {
         });
         // user verify needed
         // Reject adoption request: delete request
-        app.delete('/adoption-requests/:id',verifyUser, async (req, res) => {
+        app.delete('/adoption-requests/:id', verifyUser, async (req, res) => {
             const id = req.params.id;
             try {
                 const adoptionRequestsColl = database.collection('adoption_requests');
@@ -395,7 +408,7 @@ async function run() {
 
         // user verify needed 
         // Get all adoption requests submitted by a user with status info
-        app.get('/adoption-requests/submitted',verifyUser, async (req, res) => {
+        app.get('/adoption-requests/submitted', verifyUser, async (req, res) => {
             const userEmail = req.query.user_email;
             if (!userEmail) {
                 return res.status(400).send({ message: 'Missing user email' });
@@ -419,7 +432,7 @@ async function run() {
 
         // user verify needed
         // Delete adoption request by id (cancel request)
-        app.delete('/adoption-requests/:id/cancel',verifyUser, async (req, res) => {
+        app.delete('/adoption-requests/:id/cancel', verifyUser, async (req, res) => {
             const id = req.params.id;
             try {
                 const result = await database.collection('adoption_requests').deleteOne({ _id: new ObjectId(id) });
@@ -441,7 +454,7 @@ async function run() {
         //  admin verify needed
 
         // Get all contact messages
-        app.get('/contact',verifyUser, async (req, res) => {
+        app.get('/contact', async (req, res) => {
             try {
                 const messages = await database.collection('contact_messages').find().sort({ submittedAt: -1 }).toArray();
                 res.send(messages);
@@ -452,7 +465,7 @@ async function run() {
         //  admin verify needed
 
         // Delete a message by ID
-        app.delete('/contact/:id',verifyUser, async (req, res) => {
+        app.delete('/contact/:id', verifyUser,verifyAdmin, async (req, res) => {
             try {
                 const { id } = req.params;
                 const result = await database.collection('contact_messages').deleteOne({ _id: new ObjectId(id) });
