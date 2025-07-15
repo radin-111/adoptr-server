@@ -1,14 +1,15 @@
-const express = require('express')
-const app = express()
-const cors = require('cors')
+const express = require('express');
+const app = express();
+const cors = require('cors');
+let admin = require("firebase-admin");
 const port = process.env.PORT || 3000
 require('dotenv').config()
 const { MongoClient, ServerApiVersion, ObjectId } = require('mongodb');
 const uri = process.env.URI;
 
-let admin = require("firebase-admin");
 
-let serviceAccount = require("./aoptr.json");
+const decodedKey = Buffer.from(process.env.FB_KEY, 'base64').toString('utf8');
+let serviceAccount = JSON.parse(decodedKey);
 
 admin.initializeApp({
     credential: admin.credential.cert(serviceAccount)
@@ -34,6 +35,7 @@ const client = new MongoClient(uri, {
 const database = client.db('adoptr')
 const users = database.collection('users')
 const pets = database.collection('pets');
+const donationCampaigns = database.collection('donation_campaigns');
 
 
 async function run() {
@@ -178,7 +180,7 @@ async function run() {
         });
         // admin verify needed
         // Update pet info (example: name, category, location, shortDesc)
-        app.patch('/admin/pets/:id', verifyUser,verifyAdmin, async (req, res) => {
+        app.patch('/admin/pets/:id', verifyUser, verifyAdmin, async (req, res) => {
             try {
                 const id = req.params.id;
                 const updateFields = req.body; // validate this in production!
@@ -209,7 +211,7 @@ async function run() {
             const result = await pets.find().toArray();
             res.send(result);
         })
-        app.post('/pets',verifyUser, async (req, res) => {
+        app.post('/pets', verifyUser, async (req, res) => {
             const pet = req.body;
             pet.createdAt = new Date();
             pet.adopted = false;
@@ -221,14 +223,14 @@ async function run() {
 
         // admin verify needed
 
-        app.get('/users/details', verifyUser,verifyAdmin, async (req, res) => {
+        app.get('/users/details', verifyUser, verifyAdmin, async (req, res) => {
             const result = await users.find().toArray();
             res.send(result)
         })
 
         // admin verify needed
         // ✅ Make a user admin
-        app.patch('/users/admin/:id', verifyUser,verifyAdmin, async (req, res) => {
+        app.patch('/users/admin/:id', verifyUser, verifyAdmin, async (req, res) => {
             const id = req.params.id;
             const filter = { _id: new ObjectId(id) };
             const updateDoc = { $set: { role: 'admin' } };
@@ -238,7 +240,7 @@ async function run() {
         });
         // admin verify needed
         // ✅ Remove a user from admin
-        app.patch('/users/remove-admin/:id', verifyUser,verifyAdmin, async (req, res) => {
+        app.patch('/users/remove-admin/:id', verifyUser, verifyAdmin, async (req, res) => {
             const id = req.params.id;
             const filter = { _id: new ObjectId(id) };
             const updateDoc = { $set: { role: 'user' } };
@@ -448,8 +450,57 @@ async function run() {
 
 
 
+        // user verify needed
 
 
+
+
+
+
+        app.post('/donation-campaigns', verifyUser, async (req, res) => {
+            const {
+                petPicture,
+                maxDonationAmount,
+                lastDate,
+                shortDesc,
+                longDesc,
+                createdAt,
+                createdByEmail
+            } = req.body;
+
+            if (
+                !petPicture ||
+                !maxDonationAmount ||
+                !lastDate ||
+                !shortDesc ||
+                !longDesc ||
+                !createdAt ||
+                !createdByEmail
+            ) {
+                return res.status(400).send({ message: 'All fields are required' });
+            }
+
+            try {
+                const campaign = {
+                    petPicture,
+                    maxDonationAmount: Number(maxDonationAmount),
+                    lastDate,
+                    shortDesc,
+                    longDesc,
+                    createdAt: new Date(createdAt),
+                    createdByEmail,
+                    totalDonated: 0,
+                    status: 'active', // for pause/resume
+                    donors: [], // optional if you want to track donors
+                };
+
+                const result = await donationCampaigns.insertOne(campaign);
+                res.status(201).send({ success: true, insertedId: result.insertedId });
+            } catch (err) {
+                console.error('Failed to create campaign:', err);
+                res.status(500).send({ message: 'Failed to create campaign' });
+            }
+        });
 
         //  admin verify needed
 
@@ -465,13 +516,83 @@ async function run() {
         //  admin verify needed
 
         // Delete a message by ID
-        app.delete('/contact/:id', verifyUser,verifyAdmin, async (req, res) => {
+        app.delete('/contact/:id', verifyUser, verifyAdmin, async (req, res) => {
             try {
                 const { id } = req.params;
                 const result = await database.collection('contact_messages').deleteOne({ _id: new ObjectId(id) });
                 res.send(result);
             } catch (err) {
                 res.status(500).send({ message: 'Failed to delete message' });
+            }
+        });
+
+
+
+
+
+        // 📌 Get all donation campaigns created by the logged-in user
+        app.get('/donation-campaigns/mine', verifyUser, async (req, res) => {
+            const email = req.query.email;
+            if (!email) {
+                return res.status(400).send({ message: 'Missing email' });
+            }
+            try {
+                const campaigns = await donationCampaigns
+                    .find({ createdByEmail: email })
+                    .sort({ createdAt: -1 })
+                    .toArray();
+                res.send(campaigns);
+            } catch (err) {
+                res.status(500).send({ message: 'Failed to fetch campaigns' });
+            }
+        });
+
+        // 📌 Pause or unpause a donation campaign
+        app.patch('/donation-campaigns/:id/toggle', verifyUser, async (req, res) => {
+            const id = req.params.id;
+            try {
+                const campaign = await donationCampaigns.findOne({ _id: new ObjectId(id) });
+                if (!campaign) {
+                    return res.status(404).send({ message: 'Campaign not found' });
+                }
+                const newStatus = campaign.status === 'active' ? 'paused' : 'active';
+                const result = await donationCampaigns.updateOne(
+                    { _id: new ObjectId(id) },
+                    { $set: { status: newStatus } }
+                );
+                res.send(result);
+            } catch (err) {
+                res.status(500).send({ message: 'Failed to toggle campaign status' });
+            }
+        });
+
+        // 📌 Update donation campaign info
+        app.put('/donation-campaigns/:id', verifyUser, async (req, res) => {
+            const id = req.params.id;
+            const update = req.body;
+
+            try {
+                const result = await donationCampaigns.updateOne(
+                    { _id: new ObjectId(id) },
+                    { $set: update }
+                );
+                res.send(result);
+            } catch (err) {
+                res.status(500).send({ message: 'Failed to update campaign' });
+            }
+        });
+
+        // 📌 Get donors for a specific campaign
+        app.get('/donation-campaigns/:id/donors', verifyUser, async (req, res) => {
+            const id = req.params.id;
+            try {
+                const campaign = await donationCampaigns.findOne({ _id: new ObjectId(id) });
+                if (!campaign) {
+                    return res.status(404).send({ message: 'Campaign not found' });
+                }
+                res.send(campaign.donors || []);
+            } catch (err) {
+                res.status(500).send({ message: 'Failed to fetch donors' });
             }
         });
 
