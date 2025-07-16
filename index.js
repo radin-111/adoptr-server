@@ -646,7 +646,7 @@ async function run() {
 
 
 
-        app.get('/donation-campaigns/:id', async (req, res) => {
+        app.get('/donation-campaigns/:id', verifyUser, async (req, res) => {
             const id = req.params.id;
 
             const query = { _id: new ObjectId(id) }
@@ -656,7 +656,37 @@ async function run() {
             res.send(result)
 
         });
+        app.get('/donation-campaigns', async (req, res) => {
+            try {
+                // Parse pagination query params with defaults
+                const page = parseInt(req.query.page) || 1;
+                const limit = parseInt(req.query.limit) || 6;
+                const skip = (page - 1) * limit;
 
+                // Query campaigns sorted by createdAt descending
+                // No filtering on status so both active and paused appear
+                const campaignsCursor = donationCampaigns
+                    .find({})
+                    .sort({ createdAt: -1 })
+                    .skip(skip)
+                    .limit(limit);
+
+                const campaigns = await campaignsCursor.toArray();
+
+                // Optional: get total count for client-side pagination if needed
+                const totalCount = await donationCampaigns.countDocuments();
+
+                res.send({
+                    page,
+                    limit,
+                    totalCount,
+                    campaigns,
+                });
+            } catch (error) {
+                console.error('Failed to fetch donation campaigns:', error);
+                res.status(500).send({ message: 'Failed to fetch donation campaigns' });
+            }
+        });
 
     } finally {
         // Ensures that the client will close when you finish/error
