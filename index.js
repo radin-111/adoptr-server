@@ -596,6 +596,30 @@ async function run() {
             }
         });
 
+        // Admin: Get all donation campaigns
+        app.get('/donation-campaigns/all', verifyUser, verifyAdmin, async (req, res) => {
+            try {
+                const campaigns = await donationCampaigns.find().sort({ createdAt: -1 }).toArray();
+                res.send(campaigns);
+            } catch (err) {
+                res.status(500).send({ message: 'Failed to fetch campaigns' });
+            }
+        });
+        // DELETE /donation-campaigns/:id
+        app.delete('/donation-campaigns/:id', verifyUser, verifyAdmin, async (req, res) => {
+            const id = req.params.id;
+            try {
+                const result = await donationCampaigns.deleteOne({ _id: new ObjectId(id) });
+                if (result.deletedCount === 1) {
+                    res.send({ message: 'Campaign deleted', deletedCount: 1 });
+                } else {
+                    res.status(404).send({ message: 'Campaign not found' });
+                }
+            } catch (err) {
+                res.status(500).send({ message: 'Failed to delete campaign' });
+            }
+        });
+
 
 
     } finally {
