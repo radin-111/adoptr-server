@@ -622,6 +622,42 @@ async function run() {
 
 
 
+        // PUT /donation-campaigns/:id - update campaign by id (admin protected)
+        app.put('/donation-campaigns/:id', verifyAdmin, async (req, res) => {
+            const { id } = req.params;
+            const updateData = req.body;
+
+            try {
+                const result = await donationCampaigns.updateOne(
+                    { _id: new ObjectId(id) },
+                    { $set: updateData }
+                );
+
+                if (result.matchedCount === 0) {
+                    return res.status(404).send({ message: 'Campaign not found' });
+                }
+
+                res.send({ message: 'Campaign updated successfully' });
+            } catch (err) {
+                console.error('Update campaign error:', err);
+                res.status(500).send({ message: 'Failed to update campaign' });
+            }
+        });
+
+
+
+        app.get('/donation-campaigns/:id', async (req, res) => {
+            const id = req.params.id;
+
+            const query = { _id: new ObjectId(id) }
+
+            const result = await donationCampaigns.findOne(query);
+
+            res.send(result)
+
+        });
+
+
     } finally {
         // Ensures that the client will close when you finish/error
         // await client.close();
