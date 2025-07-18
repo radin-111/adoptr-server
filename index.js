@@ -465,6 +465,7 @@ async function run() {
 
         app.post('/donation-campaigns', verifyUser, async (req, res) => {
             const {
+                petName,
                 petPicture,
                 maxDonationAmount,
                 lastDate,
@@ -473,8 +474,10 @@ async function run() {
                 createdAt,
                 createdByEmail
             } = req.body;
+            console.log(req.body)
 
             if (
+                !petName ||
                 !petPicture ||
                 !maxDonationAmount ||
                 !lastDate ||
@@ -488,6 +491,7 @@ async function run() {
 
             try {
                 const campaign = {
+                    petName,
                     petPicture,
                     maxDonationAmount: Number(maxDonationAmount),
                     lastDate,
