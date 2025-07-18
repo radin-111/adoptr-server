@@ -6,6 +6,11 @@ const port = process.env.PORT || 3000
 require('dotenv').config()
 const { MongoClient, ServerApiVersion, ObjectId } = require('mongodb');
 const uri = process.env.URI;
+const Stripe = require('stripe');
+const stripe = new Stripe(process.env.STRIPE_SECRET_KEY);
+
+
+
 
 
 const decodedKey = Buffer.from(process.env.FB_KEY, 'base64').toString('utf8');
@@ -36,6 +41,7 @@ const database = client.db('adoptr')
 const users = database.collection('users')
 const pets = database.collection('pets');
 const donationCampaigns = database.collection('donation_campaigns');
+const donations = database.collection('donations');
 
 
 async function run() {
@@ -574,13 +580,16 @@ async function run() {
             try {
                 const result = await donationCampaigns.updateOne(
                     { _id: new ObjectId(id) },
-                    { $set: update }
+                    { $set: update },
+                    { upsert: true } // <-- added this
                 );
                 res.send(result);
             } catch (err) {
+
                 res.status(500).send({ message: 'Failed to update campaign' });
             }
         });
+
 
         // 📌 Get donors for a specific campaign
         app.get('/donation-campaigns/:id/donors', verifyUser, async (req, res) => {
@@ -623,30 +632,42 @@ async function run() {
 
 
         // PUT /donation-campaigns/:id - update campaign by id (admin protected)
-        app.put('/donation-campaigns/:id', verifyAdmin, async (req, res) => {
-            const { id } = req.params;
-            const updateData = req.body;
+        // app.put('/donation-campaigns/:id', verifyAdmin, async (req, res) => {
+        //     const { id } = req.params;
+        //     const updateData = req.body;
 
-            try {
-                const result = await donationCampaigns.updateOne(
-                    { _id: new ObjectId(id) },
-                    { $set: updateData }
-                );
+        //     try {
+        //         const result = await donationCampaigns.updateOne(
+        //             { _id: new ObjectId(id) },
+        //             { $set: updateData }
+        //         );
 
-                if (result.matchedCount === 0) {
-                    return res.status(404).send({ message: 'Campaign not found' });
-                }
+        //         if (result.matchedCount === 0) {
+        //             return res.status(404).send({ message: 'Campaign not found' });
+        //         }
 
-                res.send({ message: 'Campaign updated successfully' });
-            } catch (err) {
-                console.error('Update campaign error:', err);
-                res.status(500).send({ message: 'Failed to update campaign' });
+        //         res.send({ message: 'Campaign updated successfully' });
+        //     } catch (err) {
+        //         console.error('Update campaign error:', err);
+        //         res.status(500).send({ message: 'Failed to update campaign' });
+        //     }
+        // });
+
+        app.get('/my_donations',verifyUser, async (req, res) => {
+            const email = req.query.email;
+            const query = {}
+            if(email){
+                query.email = email;
+                const result = await donations.find(query).toArray();
+                res.send(result);
+            }else{
+                res.status(400).send({ message: 'unauthorized' });
             }
-        });
+
+        })
 
 
-
-        app.get('/donation-campaigns/:id', verifyUser, async (req, res) => {
+        app.get('/donation-campaigns/:id', async (req, res) => {
             const id = req.params.id;
 
             const query = { _id: new ObjectId(id) }
@@ -687,6 +708,43 @@ async function run() {
                 res.status(500).send({ message: 'Failed to fetch donation campaigns' });
             }
         });
+
+
+
+
+
+        // Create PaymentIntent route
+        app.post('/create-payment-intent', async (req, res) => {
+            const { amount } = req.body;
+
+            try {
+                if (!amount || isNaN(amount)) {
+                    return res.status(400).json({ error: 'Invalid amount' });
+                }
+
+                const paymentIntent = await stripe.paymentIntents.create({
+                    amount: Math.round(amount), // should be in cents
+                    currency: 'usd',
+                    automatic_payment_methods: {
+                        enabled: true,
+                    },
+                });
+
+                res.send({ clientSecret: paymentIntent.client_secret });
+            } catch (error) {
+                console.error('Stripe Error:', error.message);
+                res.status(500).json({ error: error.message });
+            }
+        });
+
+        app.post('/my_donations', verifyUser, async (req, res) => {
+            const donation = req.body;
+
+            const result = await donations.insertOne(donation);
+            res.send(result)
+        })
+
+
 
     } finally {
         // Ensures that the client will close when you finish/error
