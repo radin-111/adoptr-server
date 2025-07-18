@@ -657,14 +657,14 @@ async function run() {
         //     }
         // });
 
-        app.get('/my_donations',verifyUser, async (req, res) => {
+        app.get('/my_donations', verifyUser, async (req, res) => {
             const email = req.query.email;
             const query = {}
-            if(email){
+            if (email) {
                 query.email = email;
                 const result = await donations.find(query).toArray();
                 res.send(result);
-            }else{
+            } else {
                 res.status(400).send({ message: 'unauthorized' });
             }
 
@@ -747,6 +747,93 @@ async function run() {
             const result = await donations.insertOne(donation);
             res.send(result)
         })
+
+        // Admin-only: Get aggregated dashboard stats
+        app.get('/admin/dashboard-stats', verifyUser, verifyAdmin, async (req, res) => {
+            try {
+                const totalUsers = await users.estimatedDocumentCount();
+                const totalPets = await pets.estimatedDocumentCount();
+                const adoptedPets = await pets.countDocuments({ adopted: true });
+                const totalCampaigns = await donationCampaigns.estimatedDocumentCount();
+
+                const donationAgg = await donations.aggregate([
+                    {
+                        $group: {
+                            _id: null,
+                            totalDonatedAmount: { $sum: "$amount" },
+                            totalDonations: { $sum: 1 }
+                        }
+                    }
+                ]).toArray();
+
+                const { totalDonatedAmount = 0, totalDonations = 0 } = donationAgg[0] || {};
+
+                const pendingRequests = await database.collection('adoption_requests').countDocuments({
+                    accepted: { $ne: true }
+                });
+
+                res.send({
+                    totalUsers,
+                    totalPets,
+                    adoptedPets,
+                    totalCampaigns,
+                    totalDonations,
+                    totalDonatedAmount,
+                    pendingRequests
+                });
+
+
+            } catch (error) {
+                console.error('Admin dashboard aggregation error:', error);
+                res.status(500).send({ message: 'Failed to get admin stats' });
+            }
+        });
+
+
+        // Add this inside your run() function, after other routes
+
+        app.get('/user/dashboard-stats', verifyUser, async (req, res) => {
+            const userEmail = req.query.email;
+            if (!userEmail) {
+                return res.status(400).send({ message: 'Missing email query parameter' });
+            }
+
+            try {
+                // 1. Count pets created by user
+                const totalPets = await pets.countDocuments({ created_by_email: userEmail });
+
+                // 2. Fetch all adoption requests submitted by user
+                const userRequests = await database
+                    .collection('adoption_requests')
+                    .find({ req_submit_email: userEmail })
+                    .toArray();
+
+                const totalRequests = userRequests.length;
+                const approvedRequests = userRequests.filter(r => r.accepted).length;
+                const pendingRequests = totalRequests - approvedRequests;
+
+                // 3. Count donation campaigns created by user
+                const totalCampaigns = await donationCampaigns.countDocuments({ createdByEmail: userEmail });
+
+                // 4. Fetch all donations made by user and sum amount
+                const userDonations = await donations.find({ email: userEmail }).toArray();
+                const totalDonations = userDonations.length;
+                const totalDonatedAmount = userDonations.reduce((sum, d) => sum + (d.amount || 0), 0);
+
+                res.send({
+                    totalPets,
+                    totalRequests,
+                    approvedRequests,
+                    pendingRequests,
+                    totalCampaigns,
+                    totalDonations,
+                    totalDonatedAmount,
+                });
+            } catch (error) {
+                console.error('Error fetching user dashboard stats:', error);
+                res.status(500).send({ message: 'Failed to fetch user dashboard stats' });
+            }
+        });
 
 
 
